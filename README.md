@@ -50,14 +50,32 @@ Dica: depois de criar sua conta, se não quiser que outras pessoas criem contas,
 **Authentication** → **Sign In / Providers** → **Allow new users to sign up**. Você pode
 adicionar usuários à mão em **Authentication** → **Users** → **Add user**.
 
-## Publicar na internet (opcional)
-`npm run build` gera a pasta `dist/`, que pode ser hospedada de graça em Vercel, Netlify ou
-Cloudflare Pages. Configure lá as mesmas variáveis `VITE_SUPABASE_URL` e `VITE_SUPABASE_ANON_KEY`
-e, no Supabase, adicione o endereço do site em **Authentication** → **URL Configuration** → **Site URL**.
+## Publicar no GitHub Pages (grátis)
+
+O app fica em **https://andreluizmartins80.github.io/teste/**. O GitHub publica sozinho a
+cada mudança na branch `main` (arquivo `.github/workflows/deploy.yml`).
+O banco de dados e o login continuam no Supabase; o GitHub só hospeda as páginas.
+
+1. **Secrets:** no repositório, abra **Settings** → **Secrets and variables** → **Actions** →
+   **New repository secret** e crie os dois, com os valores do passo 3 acima:
+   - `VITE_SUPABASE_URL`
+   - `VITE_SUPABASE_ANON_KEY`
+2. **Ativar o Pages:** em **Settings** → **Pages**, em **Source** escolha **GitHub Actions**.
+3. **Publicar:** abra a aba **Actions** → **Publicar no GitHub Pages** → **Run workflow**.
+   Em 1 a 2 minutos o app estará no endereço acima.
+4. **Supabase:** em **Authentication** → **URL Configuration**:
+   - **Site URL:** `https://andreluizmartins80.github.io/teste/`
+   - **Redirect URLs:** adicione `https://andreluizmartins80.github.io/teste/` e
+     `http://localhost:5173/` (para continuar funcionando no seu computador).
+
+> A chave anon fica visível no site publicado, e isso é normal no Supabase: quem protege
+> os dados são as regras de acesso (RLS) do `schema.sql`. Por isso nunca use a chave
+> `service_role` / `secret`.
 
 ## Estrutura
 | Arquivo | O que faz |
 |---|---|
+| `.github/workflows/deploy.yml` | Publica o app no GitHub Pages |
 | `supabase/schema.sql` | Tabela `clientes`, índices e regras de acesso (RLS) |
 | `index.html` | Telas de login, lista e formulário |
 | `src/main.js` | Login, listagem, busca, cadastro, edição e exclusão |
