@@ -50,31 +50,32 @@ Dica: depois de criar sua conta, se não quiser que outras pessoas criem contas,
 **Authentication** → **Sign In / Providers** → **Allow new users to sign up**. Você pode
 adicionar usuários à mão em **Authentication** → **Users** → **Add user**.
 
-## Publicar na internet (Vercel, grátis)
+## Publicar no GitHub Pages (grátis)
 
-1. Entre em <https://vercel.com> e clique em **Sign Up** → **Continue with GitHub**.
-2. Clique em **Add New…** → **Project**, encontre o repositório **teste** e clique em **Import**.
-   (Se ele não aparecer, clique em **Adjust GitHub App Permissions** e libere o repositório.)
-3. A Vercel reconhece sozinha que é um projeto **Vite**; não precisa mudar nada no build.
-4. Abra **Environment Variables** e adicione as duas variáveis, com os mesmos valores do seu `.env`:
+O app fica em **https://andreluizmartins80.github.io/teste/**. O GitHub publica sozinho a
+cada mudança na branch `main` (arquivo `.github/workflows/deploy.yml`).
+O banco de dados e o login continuam no Supabase; o GitHub só hospeda as páginas.
+
+1. **Secrets:** no repositório, abra **Settings** → **Secrets and variables** → **Actions** →
+   **New repository secret** e crie os dois, com os valores do passo 3 acima:
    - `VITE_SUPABASE_URL`
    - `VITE_SUPABASE_ANON_KEY`
-5. Clique em **Deploy**. Em cerca de 1 minuto aparece o endereço do app, algo como
-   `https://teste-xxxx.vercel.app`.
-6. No Supabase, vá em **Authentication** → **URL Configuration**:
-   - em **Site URL**, coloque o endereço da Vercel;
-   - em **Redirect URLs**, adicione o endereço da Vercel e também `http://localhost:5173`
-     (para continuar funcionando no seu computador).
+2. **Ativar o Pages:** em **Settings** → **Pages**, em **Source** escolha **GitHub Actions**.
+3. **Publicar:** abra a aba **Actions** → **Publicar no GitHub Pages** → **Run workflow**.
+   Em 1 a 2 minutos o app estará no endereço acima.
+4. **Supabase:** em **Authentication** → **URL Configuration**:
+   - **Site URL:** `https://andreluizmartins80.github.io/teste/`
+   - **Redirect URLs:** adicione `https://andreluizmartins80.github.io/teste/` e
+     `http://localhost:5173/` (para continuar funcionando no seu computador).
 
-Isso faz o link de confirmação de e-mail abrir o app publicado. A partir daí, cada
-alteração enviada para a branch `main` é publicada automaticamente pela Vercel.
-
-> Se mudar as variáveis depois, faça um novo deploy (Deployments → ⋯ → **Redeploy**),
-> porque o Vite grava os valores no momento do build.
+> A chave anon fica visível no site publicado, e isso é normal no Supabase: quem protege
+> os dados são as regras de acesso (RLS) do `schema.sql`. Por isso nunca use a chave
+> `service_role` / `secret`.
 
 ## Estrutura
 | Arquivo | O que faz |
 |---|---|
+| `.github/workflows/deploy.yml` | Publica o app no GitHub Pages |
 | `supabase/schema.sql` | Tabela `clientes`, índices e regras de acesso (RLS) |
 | `index.html` | Telas de login, lista e formulário |
 | `src/main.js` | Login, listagem, busca, cadastro, edição e exclusão |

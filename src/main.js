@@ -61,7 +61,7 @@ $('#btn-criar-conta').addEventListener('click', async () => {
     email: f.get('email'),
     password: f.get('senha'),
     // O link de confirmação volta para o endereço onde o app está aberto (local ou publicado)
-    options: { emailRedirectTo: window.location.origin },
+    options: { emailRedirectTo: window.location.origin + window.location.pathname },
   });
   if (error) $('#login-msg').textContent = traduzirErro(error);
   else if (!data.session) $('#login-msg').textContent = 'Conta criada! Confirme pelo link enviado ao seu e-mail e depois entre.';
