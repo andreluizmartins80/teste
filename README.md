@@ -50,10 +50,27 @@ Dica: depois de criar sua conta, se não quiser que outras pessoas criem contas,
 **Authentication** → **Sign In / Providers** → **Allow new users to sign up**. Você pode
 adicionar usuários à mão em **Authentication** → **Users** → **Add user**.
 
-## Publicar na internet (opcional)
-`npm run build` gera a pasta `dist/`, que pode ser hospedada de graça em Vercel, Netlify ou
-Cloudflare Pages. Configure lá as mesmas variáveis `VITE_SUPABASE_URL` e `VITE_SUPABASE_ANON_KEY`
-e, no Supabase, adicione o endereço do site em **Authentication** → **URL Configuration** → **Site URL**.
+## Publicar na internet (Vercel, grátis)
+
+1. Entre em <https://vercel.com> e clique em **Sign Up** → **Continue with GitHub**.
+2. Clique em **Add New…** → **Project**, encontre o repositório **teste** e clique em **Import**.
+   (Se ele não aparecer, clique em **Adjust GitHub App Permissions** e libere o repositório.)
+3. A Vercel reconhece sozinha que é um projeto **Vite**; não precisa mudar nada no build.
+4. Abra **Environment Variables** e adicione as duas variáveis, com os mesmos valores do seu `.env`:
+   - `VITE_SUPABASE_URL`
+   - `VITE_SUPABASE_ANON_KEY`
+5. Clique em **Deploy**. Em cerca de 1 minuto aparece o endereço do app, algo como
+   `https://teste-xxxx.vercel.app`.
+6. No Supabase, vá em **Authentication** → **URL Configuration**:
+   - em **Site URL**, coloque o endereço da Vercel;
+   - em **Redirect URLs**, adicione o endereço da Vercel e também `http://localhost:5173`
+     (para continuar funcionando no seu computador).
+
+Isso faz o link de confirmação de e-mail abrir o app publicado. A partir daí, cada
+alteração enviada para a branch `main` é publicada automaticamente pela Vercel.
+
+> Se mudar as variáveis depois, faça um novo deploy (Deployments → ⋯ → **Redeploy**),
+> porque o Vite grava os valores no momento do build.
 
 ## Estrutura
 | Arquivo | O que faz |

@@ -57,7 +57,12 @@ $('#btn-criar-conta').addEventListener('click', async () => {
   if (!form.reportValidity()) return;
   const f = new FormData(form);
   $('#login-msg').textContent = 'Criando conta…';
-  const { data, error } = await supabase.auth.signUp({ email: f.get('email'), password: f.get('senha') });
+  const { data, error } = await supabase.auth.signUp({
+    email: f.get('email'),
+    password: f.get('senha'),
+    // O link de confirmação volta para o endereço onde o app está aberto (local ou publicado)
+    options: { emailRedirectTo: window.location.origin },
+  });
   if (error) $('#login-msg').textContent = traduzirErro(error);
   else if (!data.session) $('#login-msg').textContent = 'Conta criada! Confirme pelo link enviado ao seu e-mail e depois entre.';
   else $('#login-msg').textContent = '';
