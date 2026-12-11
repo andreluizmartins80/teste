@@ -1,11 +1,15 @@
-# Cadastro de Clientes (Supabase)
+# Controle de Empenhos e Entregas (Supabase)
 
-Aplicação web simples para cadastrar, buscar, editar e excluir clientes, usando o
+Aplicação web para controlar pregões, itens da ARP, empenhos e entregas, usando o
 [Supabase](https://supabase.com) como banco de dados e login.
 
 - **Front-end:** HTML + JavaScript puro, com [Vite](https://vite.dev) e `@supabase/supabase-js`
-- **Campos:** nome, e-mail, telefone, CPF/CNPJ (com validação), endereço (CEP preenche o resto via ViaCEP) e observações
-- **Segurança:** é preciso entrar com e-mail e senha; cada usuário só vê os próprios clientes (Row Level Security)
+- **Pregão:** empresa, órgão, cidade, estado, nº e data do pregão (várias empresas)
+- **Itens da ARP:** descrição, quantidade da ARP e valor unitário; mostra valor total e saldo da ARP
+- **Empenhos:** nº, data e quantidade de cada item (um empenho pode ter vários itens)
+- **Entregas:** data e quantidade por item do empenho; mostra o saldo do empenho (quantidade, R$ e %)
+- Valores totais e saldos são calculados na hora, não ficam gravados
+- **Segurança:** é preciso entrar com e-mail e senha; cada usuário só vê os próprios dados (Row Level Security)
 
 ## Passo a passo
 
@@ -14,10 +18,11 @@ Aplicação web simples para cadastrar, buscar, editar e excluir clientes, usand
 2. Clique em **New project**, dê um nome, crie uma senha para o banco e escolha a região **South America (São Paulo)**.
 3. Espere uns 2 minutos até o projeto ficar pronto.
 
-### 2. Criar a tabela
+### 2. Criar as tabelas
 1. No menu lateral, abra **SQL Editor** → **New query**.
 2. Copie todo o conteúdo de [`supabase/schema.sql`](supabase/schema.sql), cole e clique em **Run**.
-3. Em **Table Editor** deve aparecer a tabela `clientes`.
+3. Em **Table Editor** devem aparecer as tabelas `pregoes`, `itens`, `empenhos`, `empenho_itens` e `entregas`.
+   > ⚠️ O `schema.sql` começa apagando a tabela antiga `clientes` (e os dados dela).
 
 ### 3. Pegar a URL e a chave pública
 1. Vá em **Project Settings** → **API** (ou **API Keys**).
@@ -81,15 +86,15 @@ O banco de dados e o login continuam no Supabase; o GitHub só hospeda as págin
 | Arquivo | O que faz |
 |---|---|
 | `.github/workflows/deploy.yml` | Publica o app no GitHub Pages |
-| `supabase/schema.sql` | Tabela `clientes`, índices e regras de acesso (RLS) |
-| `index.html` | Telas de login, lista e formulário |
-| `src/main.js` | Login, listagem, busca, cadastro, edição e exclusão |
-| `src/validacao.js` | Validação de CPF/CNPJ, e-mail, telefone e CEP |
+| `supabase/schema.sql` | Tabelas, ligações entre elas e regras de acesso (RLS) |
+| `index.html` | Telas de login, lista de pregões, detalhe e formulários |
+| `src/main.js` | Login, pregões, itens, empenhos e entregas |
+| `src/calculos.js` | Números no padrão brasileiro, totais e saldos |
 | `src/supabase.js` | Conexão com o Supabase usando as variáveis do `.env` |
 
-`npm test` roda os testes de validação.
+`npm test` roda os testes dos cálculos (com os números da planilha de exemplo).
 
-## Quer que a equipe toda veja os mesmos clientes?
-Hoje cada usuário vê só os clientes que ele cadastrou. Para todos os usuários logados
-compartilharem a mesma lista, troque `(select auth.uid()) = user_id` por `true` nas quatro
-políticas do `schema.sql` (e desligue o cadastro aberto de contas, como no passo 5).
+## Quer que a equipe toda veja os mesmos dados?
+Hoje cada usuário vê só o que ele cadastrou. Para todos os usuários logados
+compartilharem os mesmos dados, troque `(select auth.uid()) = user_id` por `true` na política
+criada no final do `schema.sql` (e desligue o cadastro aberto de contas, como no passo 5).

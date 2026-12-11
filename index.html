@@ -2,9 +2,8 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8" />
-  <meta name="theme-color" content="#09090b" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Cadastro de Clientes</title>
+  <title>Controle de Empenhos</title>
   <link rel="stylesheet" href="/src/style.css" />
 </head>
 <body>
@@ -16,7 +15,7 @@
 
   <!-- Login -->
   <section id="tela-login" class="cartao centro" hidden>
-    <h1>Cadastro de Clientes</h1>
+    <h1>Controle de Empenhos</h1>
     <form id="form-login">
       <label>E-mail <input type="email" name="email" required autocomplete="email" /></label>
       <label>Senha <input type="password" name="senha" required minlength="6" autocomplete="current-password" /></label>
@@ -60,55 +59,149 @@
   <!-- App -->
   <main id="tela-app" hidden>
     <header class="topo">
-      <h1>Clientes</h1>
+      <h1>Controle de Empenhos</h1>
       <div class="usuario">
         <span id="usuario-email"></span>
         <button id="btn-sair">Sair</button>
       </div>
     </header>
 
-    <div class="barra">
-      <input id="busca" type="search" placeholder="Buscar por nome, e-mail, documento ou cidade…" />
-      <button id="btn-novo" class="primario">+ Novo cliente</button>
-    </div>
+    <!-- Lista de pregões -->
+    <section id="vista-lista">
+      <div class="barra">
+        <input id="busca" type="search" placeholder="Buscar por empresa, órgão, cidade ou nº do pregão…" />
+        <button id="btn-novo-pregao" class="primario">+ Novo pregão</button>
+      </div>
+      <p id="lista-msg" class="msg"></p>
+      <div class="tabela-wrap">
+        <table>
+          <thead>
+            <tr><th>Pregão</th><th>Data</th><th>Empresa</th><th>Órgão</th><th>Cidade/UF</th>
+              <th class="num">Valor da ARP</th><th class="num">Empenhado</th><th class="num">Entregue</th></tr>
+          </thead>
+          <tbody id="lista"></tbody>
+        </table>
+      </div>
+      <p id="contagem" class="sutil"></p>
+    </section>
 
-    <p id="lista-msg" class="msg"></p>
-    <div class="tabela-wrap">
-      <table>
-        <thead>
-          <tr><th>Nome</th><th>E-mail</th><th>Telefone</th><th>CPF/CNPJ</th><th>Cidade/UF</th><th></th></tr>
-        </thead>
-        <tbody id="lista"></tbody>
-      </table>
-    </div>
-    <p id="contagem" class="sutil"></p>
+    <!-- Detalhe de um pregão -->
+    <section id="vista-pregao" hidden>
+      <button id="btn-voltar" class="link esquerda">← Todos os pregões</button>
+
+      <div class="cartao">
+        <div class="cabecalho">
+          <h2 id="pregao-titulo"></h2>
+          <div class="acoes">
+            <button id="btn-editar-pregao">Editar</button>
+            <button id="btn-excluir-pregao" class="perigo">Excluir</button>
+          </div>
+        </div>
+        <dl id="pregao-dados" class="dados"></dl>
+        <div id="pregao-totais" class="totais"></div>
+      </div>
+
+      <div class="cabecalho secao">
+        <h2>Itens da ARP</h2>
+        <button id="btn-novo-item" class="primario">+ Novo item</button>
+      </div>
+      <div class="tabela-wrap">
+        <table>
+          <thead>
+            <tr><th>Item</th><th class="num">Qtd ARP</th><th class="num">Valor unitário</th><th class="num">Valor total</th>
+              <th class="num">Empenhado</th><th class="num">Saldo da ARP</th><th class="num">Saldo (R$)</th><th></th></tr>
+          </thead>
+          <tbody id="itens"></tbody>
+          <tfoot id="itens-total"></tfoot>
+        </table>
+      </div>
+
+      <div class="cabecalho secao">
+        <h2>Controle de empenhos</h2>
+        <button id="btn-novo-empenho" class="primario">+ Novo empenho</button>
+      </div>
+      <div id="empenhos"></div>
+    </section>
   </main>
 
-  <!-- Formulário de cliente -->
-  <dialog id="dialogo">
-    <form id="form-cliente" novalidate>
-      <h2 id="form-titulo">Novo cliente</h2>
+  <!-- Formulário: pregão -->
+  <dialog id="dlg-pregao">
+    <form id="form-pregao" novalidate>
+      <h2 id="pregao-form-titulo">Novo pregão</h2>
       <fieldset>
-        <legend>Dados</legend>
-        <label class="largo">Nome* <input name="nome" required maxlength="200" /></label>
-        <label>E-mail <input name="email" type="email" /></label>
-        <label>Telefone <input name="telefone" inputmode="tel" placeholder="(11) 98765-4321" /></label>
-        <label>CPF/CNPJ <input name="documento" inputmode="numeric" /></label>
+        <legend>Dados gerais</legend>
+        <label class="largo">Empresa* <input name="empresa" required maxlength="200" list="lista-empresas" /></label>
+        <label class="largo">Órgão* <input name="orgao" required maxlength="200" list="lista-orgaos" /></label>
+        <label>Cidade <input name="cidade" maxlength="100" /></label>
+        <label>Estado (UF) <input name="uf" maxlength="2" placeholder="PR" /></label>
+        <label>Nº do pregão* <input name="numero" required maxlength="50" placeholder="129/2025" /></label>
+        <label>Data do pregão <input name="data" type="date" /></label>
       </fieldset>
-      <fieldset>
-        <legend>Endereço</legend>
-        <label>CEP <input name="cep" inputmode="numeric" placeholder="00000-000" /></label>
-        <label class="largo">Logradouro <input name="logradouro" /></label>
-        <label>Número <input name="numero" /></label>
-        <label>Complemento <input name="complemento" /></label>
-        <label>Bairro <input name="bairro" /></label>
-        <label>Cidade <input name="cidade" /></label>
-        <label>UF <input name="uf" maxlength="2" /></label>
-      </fieldset>
-      <label class="bloco">Observações <textarea name="observacoes" rows="3"></textarea></label>
-      <p id="form-msg" class="msg" role="alert"></p>
+      <datalist id="lista-empresas"></datalist>
+      <datalist id="lista-orgaos"></datalist>
+      <p class="msg" role="alert"></p>
       <div class="acoes">
-        <button type="button" id="btn-cancelar">Cancelar</button>
+        <button type="button" class="cancelar">Cancelar</button>
+        <button type="submit" class="primario">Salvar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Formulário: item da ARP -->
+  <dialog id="dlg-item">
+    <form id="form-item" novalidate>
+      <h2 id="item-form-titulo">Novo item</h2>
+      <fieldset>
+        <label class="largo">Item* <input name="descricao" required maxlength="300" placeholder="Coxa com sobrecoxa de frango" /></label>
+        <label>Qtd ARP* <input name="qtd_arp" required inputmode="decimal" placeholder="11700" /></label>
+        <label>Valor unitário (R$)* <input name="valor_unitario" required inputmode="decimal" placeholder="12,92" /></label>
+      </fieldset>
+      <p class="sutil">Valor total: <strong id="item-total">–</strong></p>
+      <p class="msg" role="alert"></p>
+      <div class="acoes">
+        <button type="button" class="cancelar">Cancelar</button>
+        <button type="submit" class="primario">Salvar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Formulário: empenho -->
+  <dialog id="dlg-empenho">
+    <form id="form-empenho" novalidate>
+      <h2 id="empenho-form-titulo">Novo empenho</h2>
+      <fieldset>
+        <label>Nº do empenho* <input name="numero" required maxlength="50" placeholder="6532/2026" /></label>
+        <label>Data do empenho <input name="data" type="date" /></label>
+      </fieldset>
+      <p class="sutil">Preencha a quantidade só dos itens que entram neste empenho.</p>
+      <div class="tabela-wrap">
+        <table>
+          <thead><tr><th>Item</th><th class="num">Saldo da ARP</th><th class="num">Quantidade do empenho</th><th class="num">Valor</th></tr></thead>
+          <tbody id="empenho-linhas"></tbody>
+          <tfoot><tr><th colspan="3">Valor total do empenho</th><th class="num" id="empenho-total">–</th></tr></tfoot>
+        </table>
+      </div>
+      <p class="msg" role="alert"></p>
+      <div class="acoes">
+        <button type="button" class="cancelar">Cancelar</button>
+        <button type="submit" class="primario">Salvar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Formulário: entrega -->
+  <dialog id="dlg-entrega" class="estreito">
+    <form id="form-entrega" novalidate>
+      <h2 id="entrega-form-titulo">Nova entrega</h2>
+      <p class="sutil" id="entrega-contexto"></p>
+      <fieldset>
+        <label>Data <input name="data" type="date" /></label>
+        <label>Quantidade* <input name="quantidade" required inputmode="decimal" /></label>
+      </fieldset>
+      <p class="sutil">Valor total: <strong id="entrega-total">–</strong></p>
+      <p class="msg" role="alert"></p>
+      <div class="acoes">
+        <button type="button" class="cancelar">Cancelar</button>
         <button type="submit" class="primario">Salvar</button>
       </div>
     </form>
