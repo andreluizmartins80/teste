@@ -46,6 +46,11 @@ Abra o endereço que aparecer (normalmente <http://localhost:5173>).
 Na tela de login, digite e-mail e senha e clique em **Criar conta**. Por padrão o Supabase
 manda um e-mail de confirmação: clique no link e depois entre.
 
+Esqueceu a senha? Na tela de login, clique em **Esqueci minha senha**, digite o e-mail e
+abra o link que chegar. O app abre a tela **Criar nova senha**; depois de salvar, você já
+entra direto. O link vale por pouco tempo e só uma vez (o Supabase manda poucos e-mails por
+hora no plano grátis, então espere um pouco se pedir várias vezes).
+
 Dica: depois de criar sua conta, se não quiser que outras pessoas criem contas, desligue em
 **Authentication** → **Sign In / Providers** → **Allow new users to sign up**. Você pode
 adicionar usuários à mão em **Authentication** → **Users** → **Add user**.
