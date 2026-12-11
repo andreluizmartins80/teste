@@ -25,6 +25,35 @@
         <button type="submit" class="primario">Entrar</button>
         <button type="button" id="btn-criar-conta">Criar conta</button>
       </div>
+      <button type="button" id="link-esqueci" class="link">Esqueci minha senha</button>
+    </form>
+  </section>
+
+  <!-- Esqueci minha senha: pede o e-mail -->
+  <section id="tela-recuperar" class="cartao centro" hidden>
+    <h1>Esqueci minha senha</h1>
+    <p class="sutil">Digite o e-mail da sua conta. Vamos mandar um link para você criar uma senha nova.</p>
+    <form id="form-recuperar" class="pilha">
+      <label>E-mail <input type="email" name="email" required autocomplete="email" /></label>
+      <p id="recuperar-msg" class="msg" role="alert"></p>
+      <div class="acoes">
+        <button type="button" id="btn-voltar-login">Voltar</button>
+        <button type="submit" class="primario">Enviar link</button>
+      </div>
+    </form>
+  </section>
+
+  <!-- Nova senha: aberta pelo link do e-mail -->
+  <section id="tela-nova-senha" class="cartao centro" hidden>
+    <h1>Criar nova senha</h1>
+    <p class="sutil">Conta: <strong id="nova-senha-email"></strong></p>
+    <form id="form-nova-senha" class="pilha">
+      <label>Nova senha <input type="password" name="senha" required minlength="6" autocomplete="new-password" /></label>
+      <label>Repita a nova senha <input type="password" name="confirmacao" required minlength="6" autocomplete="new-password" /></label>
+      <p id="nova-senha-msg" class="msg" role="alert"></p>
+      <div class="acoes">
+        <button type="submit" class="primario">Salvar nova senha</button>
+      </div>
     </form>
   </section>
 

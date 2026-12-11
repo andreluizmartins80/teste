@@ -1,10 +1,13 @@
-import { supabase, configurado } from './supabase.js';
+import { supabase, configurado, veioDeRecuperacao, erroNoLink } from './supabase.js';
 import {
   validarCliente, formatarDocumento, formatarTelefone, formatarCep, somenteDigitos,
 } from './validacao.js';
 
 const $ = (sel) => document.querySelector(sel);
-const telas = { config: $('#tela-config'), login: $('#tela-login'), app: $('#tela-app') };
+const telas = {
+  config: $('#tela-config'), login: $('#tela-login'), recuperar: $('#tela-recuperar'),
+  novaSenha: $('#tela-nova-senha'), app: $('#tela-app'),
+};
 const CAMPOS = ['nome', 'email', 'telefone', 'documento', 'cep', 'logradouro', 'numero',
   'complemento', 'bairro', 'cidade', 'uf', 'observacoes'];
 
@@ -22,15 +25,35 @@ function traduzirErro(erro) {
   if (/Email not confirmed/i.test(m)) return 'Confirme seu e-mail (veja sua caixa de entrada) antes de entrar.';
   if (/User already registered/i.test(m)) return 'Este e-mail já tem conta. Use "Entrar".';
   if (/Signups not allowed/i.test(m)) return 'Criação de contas está desativada neste projeto.';
+  if (/rate limit|security purposes|only request this after/i.test(m)) return 'Muitas tentativas seguidas. Espere um minuto e tente de novo.';
+  if (/should be different from the old password/i.test(m)) return 'A nova senha precisa ser diferente da antiga.';
+  if (/Password should be at least/i.test(m)) return 'A senha precisa ter pelo menos 6 caracteres.';
+  if (/Auth session missing|session.*expired|JWT expired/i.test(m)) return 'O link expirou. Volte e peça um novo em "Esqueci minha senha".';
   return m;
 }
 
 // ---------------- Autenticação ----------------
+// Endereço do app (local ou publicado), para onde os links dos e-mails voltam
+const enderecoDoApp = () => window.location.origin + window.location.pathname;
+
+// true quando a pessoa chegou pelo link de "Esqueci minha senha"
+let modoRecuperacao = veioDeRecuperacao;
+
 async function iniciar() {
   if (!configurado) return mostrar('config');
+  supabase.auth.onAuthStateChange((evento, sessao) => {
+    if (evento === 'PASSWORD_RECOVERY') {
+      modoRecuperacao = true;
+      usuarioAtual = undefined; // força mostrar a tela de nova senha
+    }
+    // fora do callback, como recomenda o Supabase, para não travar o cliente
+    setTimeout(() => aoMudarSessao(sessao), 0);
+  });
   const { data } = await supabase.auth.getSession();
   await aoMudarSessao(data.session);
-  supabase.auth.onAuthStateChange((_evento, sessao) => { aoMudarSessao(sessao); });
+  if (!data.session && erroNoLink) {
+    $('#login-msg').textContent = 'Esse link expirou ou já foi usado. Clique em "Esqueci minha senha" para receber outro.';
+  }
 }
 
 let usuarioAtual; // undefined até a primeira verificação de sessão
@@ -39,6 +62,12 @@ async function aoMudarSessao(sessao) {
   if (id === usuarioAtual) return;
   usuarioAtual = id;
   if (!sessao) { clientes = []; return mostrar('login'); }
+  if (modoRecuperacao) {
+    $('#nova-senha-email').textContent = sessao.user.email;
+    mostrar('novaSenha');
+    $('#form-nova-senha').elements.senha.focus();
+    return;
+  }
   $('#usuario-email').textContent = sessao.user.email;
   mostrar('app');
   await carregarClientes();
@@ -61,7 +90,7 @@ $('#btn-criar-conta').addEventListener('click', async () => {
     email: f.get('email'),
     password: f.get('senha'),
     // O link de confirmação volta para o endereço onde o app está aberto (local ou publicado)
-    options: { emailRedirectTo: window.location.origin + window.location.pathname },
+    options: { emailRedirectTo: enderecoDoApp() },
   });
   if (error) $('#login-msg').textContent = traduzirErro(error);
   else if (!data.session) $('#login-msg').textContent = 'Conta criada! Confirme pelo link enviado ao seu e-mail e depois entre.';
@@ -69,6 +98,54 @@ $('#btn-criar-conta').addEventListener('click', async () => {
 });
 
 $('#btn-sair').addEventListener('click', () => supabase.auth.signOut());
+
+// ---------------- Esqueci minha senha ----------------
+$('#link-esqueci').addEventListener('click', () => {
+  const email = $('#form-login').elements.email.value;
+  const form = $('#form-recuperar');
+  form.reset();
+  form.elements.email.value = email;
+  $('#recuperar-msg').textContent = '';
+  $('#recuperar-msg').classList.remove('ok');
+  mostrar('recuperar');
+  form.elements.email.focus();
+});
+
+$('#btn-voltar-login').addEventListener('click', () => mostrar('login'));
+
+$('#form-recuperar').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const msg = $('#recuperar-msg');
+  const botao = e.target.querySelector('button[type=submit]');
+  const email = new FormData(e.target).get('email');
+  msg.classList.remove('ok');
+  msg.textContent = 'Enviando…';
+  botao.disabled = true;
+  const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: enderecoDoApp() });
+  botao.disabled = false;
+  if (error) { msg.textContent = traduzirErro(error); return; }
+  msg.classList.add('ok');
+  msg.textContent = `Pronto! Se existir uma conta com ${email}, chegará um e-mail com o link para criar a nova senha. Veja também a caixa de spam.`;
+});
+
+$('#form-nova-senha').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const f = new FormData(e.target);
+  const msg = $('#nova-senha-msg');
+  msg.classList.remove('ok');
+  if (f.get('senha') !== f.get('confirmacao')) { msg.textContent = 'As duas senhas não são iguais.'; return; }
+  msg.textContent = 'Salvando…';
+  const { data, error } = await supabase.auth.updateUser({ password: f.get('senha') });
+  if (error) { msg.textContent = traduzirErro(error); return; }
+  msg.textContent = '';
+  e.target.reset();
+  modoRecuperacao = false;
+  $('#usuario-email').textContent = data.user.email;
+  mostrar('app');
+  $('#lista-msg').textContent = '';
+  await carregarClientes();
+  alert('Senha alterada! Você já está dentro do app.');
+});
 
 // ---------------- Lista ----------------
 async function carregarClientes() {

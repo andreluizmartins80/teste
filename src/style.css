@@ -44,7 +44,13 @@ button.primario { background: var(--cor); border-color: var(--cor); color: #fff;
 button.primario:hover { background: var(--cor-escura); }
 button.perigo { color: var(--perigo); }
 
-#form-login { display: flex; flex-direction: column; gap: 12px; }
+#form-login, .pilha { display: flex; flex-direction: column; gap: 12px; }
+button.link {
+  background: none; border: none; padding: 0; align-self: center;
+  color: var(--cor); font-size: .875rem; text-decoration: underline; text-underline-offset: 2px;
+}
+button.link:hover { background: none; color: #60a5fa; }
+.msg.ok { color: #4ade80; }
 .acoes { display: flex; gap: 8px; justify-content: flex-end; }
 .msg { color: var(--perigo); min-height: 1.2em; margin: 0; font-size: .875rem; }
 .sutil { color: var(--sutil); font-size: .875rem; }
