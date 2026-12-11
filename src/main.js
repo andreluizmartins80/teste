@@ -1,18 +1,17 @@
 import { supabase, configurado, veioDeRecuperacao, erroNoLink } from './supabase.js';
 import {
-  validarCliente, formatarDocumento, formatarTelefone, formatarCep, somenteDigitos,
-} from './validacao.js';
+  moeda, valorUnitario, qtd, pct, data as fmtData, lerNumero, paraCampo, resumoPregao,
+} from './calculos.js';
 
 const $ = (sel) => document.querySelector(sel);
 const telas = {
   config: $('#tela-config'), login: $('#tela-login'), recuperar: $('#tela-recuperar'),
   novaSenha: $('#tela-nova-senha'), app: $('#tela-app'),
 };
-const CAMPOS = ['nome', 'email', 'telefone', 'documento', 'cep', 'logradouro', 'numero',
-  'complemento', 'bairro', 'cidade', 'uf', 'observacoes'];
 
-let clientes = [];
-let editandoId = null;
+// Tudo do usuário fica em memória (volume pequeno); totais e saldos são calculados na hora.
+const db = { pregoes: [], itens: [], empenhos: [], empenhoItens: [], entregas: [] };
+let pregaoAberto = null; // id do pregão aberto na tela de detalhe
 
 function mostrar(nome) {
   for (const [k, el] of Object.entries(telas)) el.hidden = k !== nome;
@@ -20,7 +19,12 @@ function mostrar(nome) {
 
 function traduzirErro(erro) {
   const m = erro?.message ?? String(erro);
-  if (erro?.code === '23505') return 'Já existe um cliente com este CPF/CNPJ.';
+  if (erro?.code === '23505') {
+    if (/empenhos_pregao_id_numero/.test(m)) return 'Já existe um empenho com este número neste pregão.';
+    if (/pregoes_user_id_empresa_orgao_numero/.test(m)) return 'Já existe este pregão para esta empresa e este órgão.';
+    return 'Registro repetido.';
+  }
+  if (erro?.code === '23503') return 'Este item já tem empenhos. Exclua ou altere os empenhos dele antes.';
   if (/Invalid login credentials/i.test(m)) return 'E-mail ou senha incorretos.';
   if (/Email not confirmed/i.test(m)) return 'Confirme seu e-mail (veja sua caixa de entrada) antes de entrar.';
   if (/User already registered/i.test(m)) return 'Este e-mail já tem conta. Use "Entrar".';
@@ -61,7 +65,7 @@ async function aoMudarSessao(sessao) {
   const id = sessao?.user?.id ?? null;
   if (id === usuarioAtual) return;
   usuarioAtual = id;
-  if (!sessao) { clientes = []; return mostrar('login'); }
+  if (!sessao) { limparDados(); return mostrar('login'); }
   if (modoRecuperacao) {
     $('#nova-senha-email').textContent = sessao.user.email;
     mostrar('novaSenha');
@@ -70,7 +74,7 @@ async function aoMudarSessao(sessao) {
   }
   $('#usuario-email').textContent = sessao.user.email;
   mostrar('app');
-  await carregarClientes();
+  await carregarTudo();
 }
 
 $('#form-login').addEventListener('submit', async (e) => {
@@ -143,148 +147,522 @@ $('#form-nova-senha').addEventListener('submit', async (e) => {
   $('#usuario-email').textContent = data.user.email;
   mostrar('app');
   $('#lista-msg').textContent = '';
-  await carregarClientes();
+  await carregarTudo();
   alert('Senha alterada! Você já está dentro do app.');
 });
 
-// ---------------- Lista ----------------
-async function carregarClientes() {
+// ---------------- Dados ----------------
+function limparDados() {
+  for (const k of Object.keys(db)) db[k] = [];
+  pregaoAberto = null;
+}
+
+async function carregarTudo() {
   $('#lista-msg').textContent = 'Carregando…';
-  const { data, error } = await supabase.from('clientes').select('*').order('nome');
-  if (error) {
-    $('#lista-msg').textContent = 'Erro ao carregar: ' + traduzirErro(error);
+  const tabelas = [
+    ['pregoes', 'pregoes'], ['itens', 'itens'], ['empenhos', 'empenhos'],
+    ['empenhoItens', 'empenho_itens'], ['entregas', 'entregas'],
+  ];
+  const respostas = await Promise.all(
+    tabelas.map(([, t]) => supabase.from(t).select('*').order('created_at')),
+  );
+  const erro = respostas.find((r) => r.error)?.error;
+  if (erro) {
+    $('#lista-msg').textContent = 'Erro ao carregar: ' + traduzirErro(erro);
     return;
   }
-  clientes = data;
+  tabelas.forEach(([k], i) => { db[k] = respostas[i].data; });
   $('#lista-msg').textContent = '';
+  if (pregaoAberto && !db.pregoes.some((p) => p.id === pregaoAberto)) pregaoAberto = null;
   renderizar();
 }
 
-function td(texto) {
-  const c = document.createElement('td');
-  c.textContent = texto ?? '';
-  return c;
+function resumoDe(pregaoId) {
+  const empenhos = db.empenhos.filter((e) => e.pregao_id === pregaoId);
+  const empenhoItens = db.empenhoItens.filter((ei) => ei.pregao_id === pregaoId);
+  const ids = new Set(empenhoItens.map((ei) => ei.id));
+  return resumoPregao({
+    itens: db.itens.filter((i) => i.pregao_id === pregaoId),
+    empenhos,
+    empenhoItens,
+    entregas: db.entregas.filter((e) => ids.has(e.empenho_item_id)),
+  });
 }
 
+// ---------------- Ajudantes de tela ----------------
+function el(tag, props = {}, ...filhos) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (k === 'onclick') e.addEventListener('click', v);
+    else if (k === 'class') e.className = v;
+    else e[k] = v;
+  }
+  e.append(...filhos.filter((f) => f != null));
+  return e;
+}
+const td = (texto, classe) => el('td', { textContent: texto ?? '', class: classe ?? '' });
+const num = (texto) => td(texto, 'num');
+const botao = (texto, onclick, classe = '') => el('button', { type: 'button', textContent: texto, onclick, class: classe });
+const comparar = (a, b) => String(a ?? '').localeCompare(String(b ?? ''), 'pt-BR');
+
+// Classe de cor do saldo: zerado, negativo (passou do limite) ou normal
+const corSaldo = (v) => (v < 0 ? 'num negativo' : v === 0 ? 'num zerado' : 'num');
+
 function renderizar() {
+  const p = db.pregoes.find((x) => x.id === pregaoAberto);
+  $('#vista-lista').hidden = Boolean(p);
+  $('#vista-pregao').hidden = !p;
+  if (p) renderizarPregao(p);
+  else renderizarLista();
+}
+
+// ---------------- Lista de pregões ----------------
+function renderizarLista() {
   const termo = $('#busca').value.trim().toLowerCase();
-  const termoDig = somenteDigitos(termo);
-  const filtrados = clientes.filter((c) => !termo
-    || [c.nome, c.email, c.cidade].some((v) => v?.toLowerCase().includes(termo))
-    || (termoDig && [c.documento, c.telefone].some((v) => v?.includes(termoDig))));
+  const filtrados = db.pregoes
+    .filter((p) => !termo || [p.empresa, p.orgao, p.cidade, p.uf, p.numero]
+      .some((v) => v?.toLowerCase().includes(termo)))
+    .sort((a, b) => comparar(b.data, a.data) || comparar(a.empresa, b.empresa));
 
   const corpo = $('#lista');
   corpo.replaceChildren();
-  for (const c of filtrados) {
-    const tr = document.createElement('tr');
-    tr.append(
-      td(c.nome), td(c.email), td(formatarTelefone(c.telefone)),
-      td(formatarDocumento(c.documento)),
-      td([c.cidade, c.uf].filter(Boolean).join('/')),
-    );
-    const acoes = document.createElement('td');
-    acoes.className = 'acoes-linha';
-    const editar = document.createElement('button');
-    editar.textContent = 'Editar';
-    editar.addEventListener('click', () => abrirFormulario(c));
-    const excluir = document.createElement('button');
-    excluir.textContent = 'Excluir';
-    excluir.className = 'perigo';
-    excluir.addEventListener('click', () => excluirCliente(c));
-    acoes.append(editar, excluir);
-    tr.append(acoes);
+  for (const p of filtrados) {
+    const r = resumoDe(p.id);
+    const tr = el('tr', { class: 'clicavel', title: 'Abrir pregão', onclick: () => abrirPregao(p.id) },
+      td(p.numero), td(fmtData(p.data)), td(p.empresa), td(p.orgao),
+      td([p.cidade, p.uf].filter(Boolean).join('/')),
+      num(moeda(r.valorArp)), num(moeda(r.valorEmpenhado)), num(moeda(r.valorEntregue)));
     corpo.append(tr);
   }
-  $('#contagem').textContent = clientes.length === 0
-    ? 'Nenhum cliente cadastrado ainda.'
-    : `${filtrados.length} de ${clientes.length} cliente(s)`;
+  $('#contagem').textContent = db.pregoes.length === 0
+    ? 'Nenhum pregão cadastrado ainda. Clique em "+ Novo pregão".'
+    : `${filtrados.length} de ${db.pregoes.length} pregão(ões)`;
 }
 
-$('#busca').addEventListener('input', renderizar);
+$('#busca').addEventListener('input', renderizarLista);
 
-async function excluirCliente(c) {
-  if (!confirm(`Excluir o cliente "${c.nome}"? Esta ação não pode ser desfeita.`)) return;
-  const { error } = await supabase.from('clientes').delete().eq('id', c.id);
-  if (error) return alert('Erro ao excluir: ' + traduzirErro(error));
-  clientes = clientes.filter((x) => x.id !== c.id);
+function abrirPregao(id) {
+  pregaoAberto = id;
   renderizar();
+  window.scrollTo(0, 0);
 }
+$('#btn-voltar').addEventListener('click', () => abrirPregao(null));
 
-// ---------------- Formulário ----------------
-const dialogo = $('#dialogo');
-const formCliente = $('#form-cliente');
+// ---------------- Detalhe do pregão ----------------
+function renderizarPregao(p) {
+  const r = resumoDe(p.id);
+  $('#pregao-titulo').textContent = `Pregão ${p.numero}`;
+  const dados = [
+    ['Empresa', p.empresa], ['Órgão', p.orgao], ['Cidade', p.cidade], ['Estado', p.uf],
+    ['Pregão', p.numero], ['Data do pregão', fmtData(p.data)],
+  ];
+  $('#pregao-dados').replaceChildren(...dados.flatMap(([k, v]) => [
+    el('div', {}, el('dt', { textContent: k }), el('dd', { textContent: v || '–' })),
+  ]));
+  const totais = [
+    ['Valor total da ARP', r.valorArp], ['Empenhado', r.valorEmpenhado],
+    ['Entregue', r.valorEntregue], ['Saldo da ARP', r.valorSaldoArp],
+  ];
+  $('#pregao-totais').replaceChildren(...totais.map(([k, v]) => el('div', {},
+    el('span', { textContent: k }), el('strong', { textContent: moeda(v) }))));
 
-function abrirFormulario(cliente = null) {
-  editandoId = cliente?.id ?? null;
-  $('#form-titulo').textContent = cliente ? 'Editar cliente' : 'Novo cliente';
-  formCliente.reset();
-  limparErros();
-  if (cliente) {
-    for (const k of CAMPOS) formCliente.elements[k].value = cliente[k] ?? '';
-    formCliente.elements.documento.value = formatarDocumento(cliente.documento);
-    formCliente.elements.telefone.value = formatarTelefone(cliente.telefone);
-    formCliente.elements.cep.value = formatarCep(cliente.cep);
+  // Itens da ARP
+  const corpo = $('#itens');
+  corpo.replaceChildren();
+  for (const i of r.itens) {
+    corpo.append(el('tr', {},
+      td(i.descricao), num(qtd(i.qtdArp)), num(valorUnitario(i.valorUnitario)), num(moeda(i.valorTotal)),
+      num(qtd(i.empenhado)),
+      td(`${qtd(i.saldoArp)} (${pct(i.pctSaldoArp)})`, corSaldo(i.saldoArp)),
+      td(moeda(i.valorSaldoArp), corSaldo(i.saldoArp)),
+      el('td', { class: 'acoes-linha' },
+        botao('Editar', () => abrirItem(i)),
+        botao('Excluir', () => excluirItem(i), 'perigo'))));
   }
-  dialogo.showModal();
-  formCliente.elements.nome.focus();
+  if (!r.itens.length) {
+    corpo.append(el('tr', {}, el('td', { colSpan: 8, class: 'sutil', textContent: 'Nenhum item ainda. Clique em "+ Novo item".' })));
+  }
+  $('#itens-total').replaceChildren(el('tr', {},
+    el('th', { colSpan: 3, textContent: 'Valor total da ARP' }), num(moeda(r.valorArp)),
+    td(''), td(''), num(moeda(r.valorSaldoArp)), td('')));
+
+  // Empenhos
+  const caixa = $('#empenhos');
+  caixa.replaceChildren();
+  if (!r.empenhos.length) {
+    caixa.append(el('p', { class: 'sutil', textContent: r.itens.length
+      ? 'Nenhum empenho ainda. Clique em "+ Novo empenho".'
+      : 'Cadastre os itens da ARP antes de lançar empenhos.' }));
+  }
+  for (const e of r.empenhos) caixa.append(cartaoEmpenho(e));
 }
 
-function limparErros() {
-  $('#form-msg').textContent = '';
-  for (const el of formCliente.querySelectorAll('.erro')) el.classList.remove('erro');
+function cartaoEmpenho(e) {
+  const cartao = el('article', { class: 'cartao empenho' },
+    el('div', { class: 'cabecalho' },
+      el('div', {},
+        el('h3', { textContent: `Empenho ${e.numero}` }),
+        el('p', { class: 'sutil', textContent: [
+          e.data ? `Data: ${fmtData(e.data)}` : null,
+          `Valor total: ${moeda(e.valor)}`,
+          `Entregue: ${moeda(e.valorEntregue)}`,
+          `Saldo: ${moeda(e.valorSaldo)}`,
+        ].filter(Boolean).join(' · ') })),
+      el('div', { class: 'acoes' },
+        botao('Editar', () => abrirEmpenho(e)),
+        botao('Excluir', () => excluirEmpenho(e), 'perigo'))));
+
+  for (const l of e.linhas) {
+    const corpo = el('tbody');
+    for (const ent of l.entregas) {
+      corpo.append(el('tr', {},
+        td(String(ent.ordem)), td(fmtData(ent.data)), num(qtd(ent.quantidade)),
+        num(valorUnitario(l.valorUnitario)), num(moeda(ent.valor)),
+        el('td', { class: 'acoes-linha' },
+          botao('Editar', () => abrirEntrega(l, ent)),
+          botao('Excluir', () => excluirEntrega(ent), 'perigo'))));
+    }
+    if (!l.entregas.length) {
+      corpo.append(el('tr', {}, el('td', { colSpan: 6, class: 'sutil', textContent: 'Nenhuma entrega ainda.' })));
+    }
+    cartao.append(el('section', { class: 'linha-empenho' },
+      el('div', { class: 'cabecalho' },
+        el('div', {},
+          el('h4', { textContent: l.item?.descricao ?? '(item excluído)' }),
+          el('p', { class: 'sutil', textContent:
+            `Quantidade do empenho: ${qtd(l.quantidade)} · Valor: ${moeda(l.valor)}` })),
+        botao('+ Entrega', () => abrirEntrega(l))),
+      el('div', { class: 'tabela-wrap' }, el('table', {},
+        el('thead', {}, el('tr', {},
+          el('th', { textContent: 'Entrega' }), el('th', { textContent: 'Data' }),
+          el('th', { class: 'num', textContent: 'Quantidade' }), el('th', { class: 'num', textContent: 'Valor unitário' }),
+          el('th', { class: 'num', textContent: 'Valor total' }), el('th'))),
+        corpo,
+        el('tfoot', {}, el('tr', {},
+          el('th', { colSpan: 2, textContent: 'Saldo do empenho' }),
+          td(`${qtd(l.saldo)} (${pct(l.pctSaldo)})`, corSaldo(l.saldo)), td(''),
+          td(moeda(l.valorSaldo), corSaldo(l.saldo)), td('')))))));
+  }
+  return cartao;
 }
 
-formCliente.addEventListener('input', (e) => e.target.classList.remove('erro'));
+// ---------------- Formulários (comum) ----------------
+function prepararDialogo(dlg) {
+  dlg.querySelector('.cancelar').addEventListener('click', () => dlg.close());
+  dlg.querySelector('form').addEventListener('input', (e) => e.target.classList.remove('erro'));
+}
+for (const d of document.querySelectorAll('dialog')) prepararDialogo(d);
 
-$('#btn-novo').addEventListener('click', () => abrirFormulario());
-$('#btn-cancelar').addEventListener('click', () => dialogo.close());
+function msgDe(form, texto) { form.querySelector('.msg').textContent = texto; }
 
-formCliente.addEventListener('submit', async (e) => {
+function limparErros(form) {
+  msgDe(form, '');
+  for (const x of form.querySelectorAll('.erro')) x.classList.remove('erro');
+}
+
+function mostrarErros(form, erros) {
+  for (const k of Object.keys(erros)) form.elements[k]?.classList.add('erro');
+  msgDe(form, Object.values(erros).join(' '));
+}
+
+const texto = (v) => { const t = String(v ?? '').trim(); return t === '' ? null : t; };
+
+async function salvar(form, tabela, id, dados) {
+  msgDe(form, 'Salvando…');
+  const consulta = id
+    ? supabase.from(tabela).update(dados).eq('id', id)
+    : supabase.from(tabela).insert(dados);
+  const { data, error } = await consulta.select().single();
+  if (error) { msgDe(form, 'Erro ao salvar: ' + traduzirErro(error)); return null; }
+  return data;
+}
+
+async function excluir(tabela, id, pergunta) {
+  if (!confirm(pergunta)) return false;
+  const { error } = await supabase.from(tabela).delete().eq('id', id);
+  if (error) { alert('Erro ao excluir: ' + traduzirErro(error)); return false; }
+  await carregarTudo();
+  return true;
+}
+
+// ---------------- Pregão ----------------
+const dlgPregao = $('#dlg-pregao');
+const formPregao = $('#form-pregao');
+let editandoPregao = null;
+
+function preencherSugestoes(id, valores) {
+  const unicos = [...new Set(valores.filter(Boolean))].sort(comparar);
+  $(id).replaceChildren(...unicos.map((v) => el('option', { value: v })));
+}
+
+function abrirFormPregao(p = null) {
+  editandoPregao = p?.id ?? null;
+  $('#pregao-form-titulo').textContent = p ? 'Editar pregão' : 'Novo pregão';
+  formPregao.reset();
+  limparErros(formPregao);
+  preencherSugestoes('#lista-empresas', db.pregoes.map((x) => x.empresa));
+  preencherSugestoes('#lista-orgaos', db.pregoes.map((x) => x.orgao));
+  if (p) for (const k of ['empresa', 'orgao', 'cidade', 'uf', 'numero', 'data']) formPregao.elements[k].value = p[k] ?? '';
+  dlgPregao.showModal();
+  formPregao.elements.empresa.focus();
+}
+
+$('#btn-novo-pregao').addEventListener('click', () => abrirFormPregao());
+$('#btn-editar-pregao').addEventListener('click', () => abrirFormPregao(db.pregoes.find((p) => p.id === pregaoAberto)));
+
+formPregao.addEventListener('submit', async (e) => {
   e.preventDefault();
-  limparErros();
-  const entrada = Object.fromEntries(CAMPOS.map((k) => [k, formCliente.elements[k].value]));
-  const { erros, dados } = validarCliente(entrada);
-  if (Object.keys(erros).length) {
-    for (const k of Object.keys(erros)) formCliente.elements[k].classList.add('erro');
-    $('#form-msg').textContent = Object.values(erros).join(' ');
-    return;
-  }
-  $('#form-msg').textContent = 'Salvando…';
-  const consulta = editandoId
-    ? supabase.from('clientes').update(dados).eq('id', editandoId)
-    : supabase.from('clientes').insert(dados);
-  const { error } = await consulta.select().single();
-  if (error) {
-    $('#form-msg').textContent = 'Erro ao salvar: ' + traduzirErro(error);
-    return;
-  }
-  dialogo.close();
-  await carregarClientes();
+  limparErros(formPregao);
+  const f = formPregao.elements;
+  const dados = {
+    empresa: texto(f.empresa.value), orgao: texto(f.orgao.value), cidade: texto(f.cidade.value),
+    uf: texto(f.uf.value)?.toUpperCase() ?? null, numero: texto(f.numero.value), data: f.data.value || null,
+  };
+  const erros = {};
+  if (!dados.empresa) erros.empresa = 'Informe a empresa.';
+  if (!dados.orgao) erros.orgao = 'Informe o órgão.';
+  if (!dados.numero) erros.numero = 'Informe o nº do pregão.';
+  if (dados.uf && !/^[A-Z]{2}$/.test(dados.uf)) erros.uf = 'UF deve ter 2 letras.';
+  if (Object.keys(erros).length) return mostrarErros(formPregao, erros);
+  const salvo = await salvar(formPregao, 'pregoes', editandoPregao, dados);
+  if (!salvo) return;
+  dlgPregao.close();
+  pregaoAberto = salvo.id;
+  await carregarTudo();
 });
 
-// Preenche o endereço pelo CEP (ViaCEP, serviço público e gratuito)
-formCliente.elements.cep.addEventListener('blur', async (e) => {
-  const cep = somenteDigitos(e.target.value);
-  if (cep.length !== 8) return;
-  e.target.value = formatarCep(cep);
-  try {
-    const r = await fetch(`https://viacep.com.br/ws/${cep}/json/`);
-    const end = await r.json();
-    if (end.erro) return;
-    const el = formCliente.elements;
-    if (!el.logradouro.value) el.logradouro.value = end.logradouro ?? '';
-    if (!el.bairro.value) el.bairro.value = end.bairro ?? '';
-    if (!el.cidade.value) el.cidade.value = end.localidade ?? '';
-    if (!el.uf.value) el.uf.value = end.uf ?? '';
-    if (!el.numero.value) el.numero.focus();
-  } catch { /* sem internet ou CEP não encontrado: o usuário preenche à mão */ }
+$('#btn-excluir-pregao').addEventListener('click', async () => {
+  const p = db.pregoes.find((x) => x.id === pregaoAberto);
+  const r = resumoDe(p.id);
+  const qtdEntregas = r.empenhos.reduce((s, e) => s + e.linhas.reduce((t, l) => t + l.entregas.length, 0), 0);
+  await excluir('pregoes', p.id,
+    `Excluir o pregão ${p.numero} (${p.empresa})?\n\nIsso apaga também ${r.itens.length} item(ns), `
+    + `${r.empenhos.length} empenho(s) e ${qtdEntregas} entrega(s). Esta ação não pode ser desfeita.`);
 });
 
-formCliente.elements.documento.addEventListener('blur', (e) => {
-  e.target.value = formatarDocumento(e.target.value);
+// ---------------- Item da ARP ----------------
+const dlgItem = $('#dlg-item');
+const formItem = $('#form-item');
+let editandoItem = null;
+
+function atualizarTotalItem() {
+  const q = lerNumero(formItem.elements.qtd_arp.value);
+  const v = lerNumero(formItem.elements.valor_unitario.value);
+  $('#item-total').textContent = Number.isFinite(q) && Number.isFinite(v) && q !== null && v !== null ? moeda(q * v) : '–';
+}
+formItem.addEventListener('input', atualizarTotalItem);
+
+function abrirItem(i = null) {
+  editandoItem = i?.id ?? null;
+  $('#item-form-titulo').textContent = i ? 'Editar item' : 'Novo item';
+  formItem.reset();
+  limparErros(formItem);
+  if (i) {
+    formItem.elements.descricao.value = i.descricao;
+    formItem.elements.qtd_arp.value = paraCampo(i.qtd_arp);
+    formItem.elements.valor_unitario.value = paraCampo(i.valor_unitario);
+  }
+  atualizarTotalItem();
+  dlgItem.showModal();
+  formItem.elements.descricao.focus();
+}
+$('#btn-novo-item').addEventListener('click', () => abrirItem());
+
+formItem.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  limparErros(formItem);
+  const f = formItem.elements;
+  const dados = {
+    descricao: texto(f.descricao.value),
+    qtd_arp: lerNumero(f.qtd_arp.value),
+    valor_unitario: lerNumero(f.valor_unitario.value),
+  };
+  const erros = {};
+  if (!dados.descricao) erros.descricao = 'Informe o item.';
+  if (!(dados.qtd_arp > 0)) erros.qtd_arp = 'Qtd ARP deve ser um número maior que zero.';
+  if (!(dados.valor_unitario >= 0)) erros.valor_unitario = 'Valor unitário inválido.';
+  if (editandoItem && dados.qtd_arp > 0) {
+    const empenhado = resumoDe(pregaoAberto).itens.find((i) => i.id === editandoItem).empenhado;
+    if (dados.qtd_arp < empenhado) erros.qtd_arp = `Qtd ARP não pode ser menor que o já empenhado (${qtd(empenhado)}).`;
+  }
+  if (Object.keys(erros).length) return mostrarErros(formItem, erros);
+  if (!editandoItem) dados.pregao_id = pregaoAberto;
+  if (!await salvar(formItem, 'itens', editandoItem, dados)) return;
+  dlgItem.close();
+  await carregarTudo();
 });
-formCliente.elements.telefone.addEventListener('blur', (e) => {
-  e.target.value = formatarTelefone(somenteDigitos(e.target.value)) || e.target.value;
+
+function excluirItem(i) {
+  if (i.empenhado > 0) {
+    alert(`O item "${i.descricao}" já tem empenhos. Exclua ou altere os empenhos dele antes.`);
+    return;
+  }
+  excluir('itens', i.id, `Excluir o item "${i.descricao}"?`);
+}
+
+// ---------------- Empenho ----------------
+const dlgEmpenho = $('#dlg-empenho');
+const formEmpenho = $('#form-empenho');
+let editandoEmpenho = null; // empenho calculado (com linhas) ou null
+
+function atualizarTotalEmpenho() {
+  let total = 0;
+  for (const tr of $('#empenho-linhas').children) {
+    const q = lerNumero(tr.querySelector('input').value);
+    const v = Number.isFinite(q) && q > 0 ? q * Number(tr.dataset.vu) : 0;
+    tr.querySelector('.valor').textContent = v ? moeda(v) : '–';
+    total += v;
+  }
+  $('#empenho-total').textContent = moeda(total);
+}
+formEmpenho.addEventListener('input', atualizarTotalEmpenho);
+
+function abrirEmpenho(e = null) {
+  const r = resumoDe(pregaoAberto);
+  if (!r.itens.length) { alert('Cadastre os itens da ARP antes de lançar empenhos.'); return; }
+  editandoEmpenho = e;
+  $('#empenho-form-titulo').textContent = e ? `Editar empenho ${e.numero}` : 'Novo empenho';
+  formEmpenho.reset();
+  limparErros(formEmpenho);
+  if (e) { formEmpenho.elements.numero.value = e.numero; formEmpenho.elements.data.value = e.data ?? ''; }
+  const corpo = $('#empenho-linhas');
+  corpo.replaceChildren();
+  for (const i of r.itens) {
+    const linha = e?.linhas.find((l) => l.item_id === i.id);
+    // saldo disponível para este empenho = saldo da ARP + o que este empenho já usa
+    const disponivel = i.saldoArp + (linha?.quantidade ?? 0);
+    const input = el('input', {
+      name: `q_${i.id}`, inputMode: 'decimal', value: linha ? paraCampo(linha.quantidade) : '',
+      placeholder: '0', class: 'curto',
+    });
+    corpo.append(el('tr', {},
+      td(i.descricao), num(qtd(disponivel)), el('td', { class: 'num' }, input), td('–', 'num valor')));
+    const tr = corpo.lastChild;
+    tr.dataset.item = i.id;
+    tr.dataset.vu = i.valorUnitario;
+    tr.dataset.disponivel = disponivel;
+    tr.dataset.descricao = i.descricao;
+  }
+  atualizarTotalEmpenho();
+  dlgEmpenho.showModal();
+  formEmpenho.elements.numero.focus();
+}
+$('#btn-novo-empenho').addEventListener('click', () => abrirEmpenho());
+
+formEmpenho.addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  limparErros(formEmpenho);
+  const f = formEmpenho.elements;
+  const dados = { numero: texto(f.numero.value), data: f.data.value || null };
+  const erros = {};
+  if (!dados.numero) erros.numero = 'Informe o nº do empenho.';
+
+  const linhas = [];
+  for (const tr of $('#empenho-linhas').children) {
+    const input = tr.querySelector('input');
+    const q = lerNumero(input.value);
+    const atual = editandoEmpenho?.linhas.find((l) => l.item_id === tr.dataset.item);
+    if (q === null || q === 0) { linhas.push({ itemId: tr.dataset.item, q: 0, atual }); continue; }
+    if (!(q > 0)) { erros[input.name] = `Quantidade inválida em "${tr.dataset.descricao}".`; continue; }
+    if (q > Number(tr.dataset.disponivel)) {
+      erros[input.name] = `"${tr.dataset.descricao}": quantidade maior que o saldo da ARP (${qtd(Number(tr.dataset.disponivel))}).`;
+      continue;
+    }
+    if (atual && q < atual.entregue) {
+      erros[input.name] = `"${tr.dataset.descricao}": já foram entregues ${qtd(atual.entregue)}.`;
+      continue;
+    }
+    linhas.push({ itemId: tr.dataset.item, q, atual });
+  }
+  if (!linhas.some((l) => l.q > 0) && !Object.keys(erros).length) {
+    erros.numero = 'Preencha a quantidade de pelo menos um item.';
+  }
+  if (Object.keys(erros).length) return mostrarErros(formEmpenho, erros);
+
+  const removidas = linhas.filter((l) => l.atual && l.q === 0);
+  const perdeEntregas = removidas.filter((l) => l.atual.entregas.length);
+  if (perdeEntregas.length && !confirm(
+    `Você tirou deste empenho itens que já têm entregas (${perdeEntregas.map((l) => l.atual.item.descricao).join(', ')}). `
+    + 'As entregas deles serão apagadas. Continuar?')) return;
+
+  if (!editandoEmpenho) dados.pregao_id = pregaoAberto;
+  const salvo = await salvar(formEmpenho, 'empenhos', editandoEmpenho?.id, dados);
+  if (!salvo) return;
+
+  const passos = [];
+  for (const l of linhas) {
+    if (l.atual && l.q === 0) passos.push(supabase.from('empenho_itens').delete().eq('id', l.atual.id));
+    else if (l.atual && l.q !== l.atual.quantidade) passos.push(supabase.from('empenho_itens').update({ quantidade: l.q }).eq('id', l.atual.id));
+    else if (!l.atual && l.q > 0) {
+      passos.push(supabase.from('empenho_itens').insert({
+        pregao_id: pregaoAberto, empenho_id: salvo.id, item_id: l.itemId, quantidade: l.q,
+      }));
+    }
+  }
+  const erro = (await Promise.all(passos)).find((r) => r.error)?.error;
+  await carregarTudo();
+  dlgEmpenho.close();
+  if (erro) {
+    // reabre o formulário com o que ficou salvo, para a pessoa corrigir
+    abrirEmpenho(resumoDe(pregaoAberto).empenhos.find((x) => x.id === salvo.id));
+    msgDe(formEmpenho, 'Erro ao salvar os itens: ' + traduzirErro(erro));
+  }
 });
+
+function excluirEmpenho(e) {
+  const n = e.linhas.reduce((s, l) => s + l.entregas.length, 0);
+  excluir('empenhos', e.id, `Excluir o empenho ${e.numero}?`
+    + (n ? `\n\nIsso apaga também ${n} entrega(s).` : '') + ' Esta ação não pode ser desfeita.');
+}
+
+// ---------------- Entrega ----------------
+const dlgEntrega = $('#dlg-entrega');
+const formEntrega = $('#form-entrega');
+let entregaContexto = null; // { linha, entrega }
+
+function atualizarTotalEntrega() {
+  const q = lerNumero(formEntrega.elements.quantidade.value);
+  $('#entrega-total').textContent = Number.isFinite(q) && q > 0
+    ? moeda(q * entregaContexto.linha.valorUnitario) : '–';
+}
+formEntrega.addEventListener('input', atualizarTotalEntrega);
+
+function abrirEntrega(linha, entrega = null) {
+  entregaContexto = { linha, entrega };
+  const disponivel = linha.saldo + Number(entrega?.quantidade ?? 0);
+  $('#entrega-form-titulo').textContent = entrega ? `Editar entrega ${entrega.ordem}` : `Nova entrega (${linha.entregas.length + 1}ª)`;
+  $('#entrega-contexto').textContent = `${linha.item?.descricao} · valor unitário ${valorUnitario(linha.valorUnitario)} · saldo disponível ${qtd(disponivel)}`;
+  formEntrega.reset();
+  limparErros(formEntrega);
+  if (entrega) {
+    formEntrega.elements.data.value = entrega.data ?? '';
+    formEntrega.elements.quantidade.value = paraCampo(entrega.quantidade);
+  } else {
+    formEntrega.elements.data.value = new Date().toLocaleDateString('sv-SE'); // hoje, aaaa-mm-dd
+  }
+  atualizarTotalEntrega();
+  dlgEntrega.showModal();
+  formEntrega.elements.quantidade.focus();
+}
+
+formEntrega.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  limparErros(formEntrega);
+  const { linha, entrega } = entregaContexto;
+  const disponivel = linha.saldo + Number(entrega?.quantidade ?? 0);
+  const dados = { data: formEntrega.elements.data.value || null, quantidade: lerNumero(formEntrega.elements.quantidade.value) };
+  if (!(dados.quantidade > 0)) return mostrarErros(formEntrega, { quantidade: 'Quantidade deve ser maior que zero.' });
+  if (dados.quantidade > disponivel) {
+    return mostrarErros(formEntrega, { quantidade: `Quantidade maior que o saldo do empenho (${qtd(disponivel)}).` });
+  }
+  if (!entrega) dados.empenho_item_id = linha.id;
+  if (!await salvar(formEntrega, 'entregas', entrega?.id, dados)) return;
+  dlgEntrega.close();
+  await carregarTudo();
+});
+
+function excluirEntrega(ent) {
+  excluir('entregas', ent.id, `Excluir a entrega ${ent.ordem} (${qtd(ent.quantidade)} em ${fmtData(ent.data) || 'sem data'})?`);
+}
 
 iniciar();
