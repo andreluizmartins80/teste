@@ -59,7 +59,13 @@
   <!-- App -->
   <main id="tela-app" hidden>
     <header class="topo">
-      <h1>Controle de Empenhos</h1>
+      <div class="marca">
+        <h1>Controle de Empenhos</h1>
+        <nav class="abas-principais" aria-label="Seções">
+          <button type="button" id="aba-pregoes" class="aba" aria-pressed="true">Pregões</button>
+          <button type="button" id="aba-relatorios" class="aba" aria-pressed="false">Relatórios</button>
+        </nav>
+      </div>
       <div class="usuario">
         <span id="usuario-email"></span>
         <button id="btn-sair">Sair</button>
@@ -122,6 +128,28 @@
       </div>
       <div id="empenhos"></div>
     </section>
+
+    <!-- Relatórios -->
+    <section id="vista-relatorios" hidden>
+      <form id="form-filtros" class="cartao filtros">
+        <label>Empresa <select name="empresa"></select></label>
+        <label>Órgão <select name="orgao"></select></label>
+        <label>Pregão <select name="pregao"></select></label>
+        <label>De <input type="date" name="de" /></label>
+        <label>Até <input type="date" name="ate" /></label>
+        <div class="filtros-acoes">
+          <button type="reset">Limpar filtros</button>
+        </div>
+      </form>
+      <div class="rel-barra">
+        <div id="rel-abas" class="abas" role="group" aria-label="Relatório"></div>
+        <div class="acoes">
+          <button type="button" id="btn-excel">Exportar Excel</button>
+          <button type="button" id="btn-pdf">Exportar PDF</button>
+        </div>
+      </div>
+      <div id="rel-conteudo"></div>
+    </section>
   </main>
 
   <!-- Formulário: pregão -->
@@ -136,6 +164,7 @@
         <label>Estado (UF) <input name="uf" maxlength="2" placeholder="PR" /></label>
         <label>Nº do pregão* <input name="numero" required maxlength="50" placeholder="129/2025" /></label>
         <label>Data do pregão <input name="data" type="date" /></label>
+        <label>Vigência da ARP até <input name="vigencia_arp" type="date" /></label>
       </fieldset>
       <datalist id="lista-empresas"></datalist>
       <datalist id="lista-orgaos"></datalist>

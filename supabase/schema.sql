@@ -40,11 +40,14 @@ create table if not exists public.pregoes (
   uf          char(2) check (uf is null or uf ~ '^[A-Z]{2}$'),
   numero      text not null check (char_length(trim(numero)) between 1 and 50),  -- ex.: 129/2025
   data        date,
+  vigencia_arp date,  -- fim da vigência da ARP (opcional; usado no relatório de vigência)
   created_at  timestamptz not null default now(),
   updated_at  timestamptz not null default now(),
   unique (id, user_id),
   unique (user_id, empresa, orgao, numero)
 );
+-- para bancos criados antes desta coluna existir
+alter table public.pregoes add column if not exists vigencia_arp date;
 create index if not exists pregoes_user_idx on public.pregoes (user_id, data desc);
 
 -- ---------------------------------------------------------------------

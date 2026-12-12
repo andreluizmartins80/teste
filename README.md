@@ -9,6 +9,9 @@ Aplicação web para controlar pregões, itens da ARP, empenhos e entregas, usan
 - **Empenhos:** nº, data e quantidade de cada item (um empenho pode ter vários itens)
 - **Entregas:** data e quantidade por item do empenho; mostra o saldo do empenho (quantidade, R$ e %)
 - Valores totais e saldos são calculados na hora, não ficam gravados
+- **Relatórios:** resumo geral, saldo da ARP por item, empenhos com saldo a entregar, entregas por mês,
+  valores por empresa e órgão e vigência das ARPs; filtros por empresa, órgão, pregão e período;
+  exportação para Excel (.xlsx) e PDF
 - **Segurança:** é preciso entrar com e-mail e senha; cada usuário só vê os próprios dados (Row Level Security)
 
 ## Passo a passo
@@ -23,6 +26,8 @@ Aplicação web para controlar pregões, itens da ARP, empenhos e entregas, usan
 2. Copie todo o conteúdo de [`supabase/schema.sql`](supabase/schema.sql), cole e clique em **Run**.
 3. Em **Table Editor** devem aparecer as tabelas `pregoes`, `itens`, `empenhos`, `empenho_itens` e `entregas`.
    > ⚠️ O `schema.sql` começa apagando a tabela antiga `clientes` (e os dados dela).
+4. Se o banco foi criado antes de dezembro/2026, rode também [`supabase/vigencia-arp.sql`](supabase/vigencia-arp.sql)
+   (só acrescenta o campo "Vigência da ARP até" ao pregão; não apaga nada).
 
 ### 3. Pegar a URL e a chave pública
 1. Vá em **Project Settings** → **API** (ou **API Keys**).
