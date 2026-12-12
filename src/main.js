@@ -183,6 +183,12 @@ async function carregarTudo() {
   renderizar();
 }
 
+// Entrega com data futura = agendada (ainda não realizada)
+const hoje = () => new Date().toLocaleDateString('sv-SE'); // aaaa-mm-dd, data local
+const agendada = (ent) => Boolean(ent.data && ent.data > hoje());
+const valorAgendado = (r) => r.empenhos.reduce((s, e) => s + e.linhas.reduce(
+  (t, l) => t + l.entregas.filter(agendada).reduce((u, x) => u + x.valor, 0), 0), 0);
+
 function resumoDe(pregaoId) {
   const empenhos = db.empenhos.filter((e) => e.pregao_id === pregaoId);
   const empenhoItens = db.empenhoItens.filter((ei) => ei.pregao_id === pregaoId);
@@ -257,7 +263,7 @@ function renderizarLista() {
     const tr = el('tr', { class: 'clicavel', title: 'Abrir pregão', onclick: () => abrirPregao(p.id) },
       td(p.numero), td(fmtData(p.data)), td(p.empresa), td(p.orgao),
       td([p.cidade, p.uf].filter(Boolean).join('/')),
-      num(moeda(r.valorArp)), num(moeda(r.valorEmpenhado)), num(moeda(r.valorEntregue)));
+      num(moeda(r.valorArp)), num(moeda(r.valorEmpenhado)), num(moeda(r.valorEntregue - valorAgendado(r))));
     corpo.append(tr);
   }
   $('#contagem').textContent = db.pregoes.length === 0
@@ -288,8 +294,9 @@ function renderizarPregao(p) {
   ]));
   const totais = [
     ['Valor total da ARP', r.valorArp], ['Empenhado', r.valorEmpenhado],
-    ['Entregue', r.valorEntregue], ['Saldo da ARP', r.valorSaldoArp],
+    ['Entregue', r.valorEntregue - valorAgendado(r)], ['Saldo da ARP', r.valorSaldoArp],
   ];
+  if (valorAgendado(r)) totais.splice(3, 0, ['Agendado (entregas a vencer)', valorAgendado(r)]);
   $('#pregao-totais').replaceChildren(...totais.map(([k, v]) => el('div', {},
     el('span', { textContent: k }), el('strong', { textContent: moeda(v) }))));
 
@@ -325,6 +332,7 @@ function renderizarPregao(p) {
 }
 
 function cartaoEmpenho(e) {
+  const agendadoEmp = e.linhas.reduce((s, l) => s + l.entregas.filter(agendada).reduce((t, x) => t + x.valor, 0), 0);
   const cartao = el('article', { class: 'cartao empenho' },
     el('div', { class: 'cabecalho' },
       el('div', {},
@@ -332,8 +340,9 @@ function cartaoEmpenho(e) {
         el('p', { class: 'sutil', textContent: [
           e.data ? `Data: ${fmtData(e.data)}` : null,
           `Valor total: ${moeda(e.valor)}`,
-          `Entregue: ${moeda(e.valorEntregue)}`,
-          `Saldo: ${moeda(e.valorSaldo)}`,
+          `Entregue: ${moeda(e.valorEntregue - agendadoEmp)}`,
+          agendadoEmp ? `Agendado: ${moeda(agendadoEmp)}` : null,
+          `${agendadoEmp ? 'Saldo sem agenda' : 'Saldo'}: ${moeda(e.valorSaldo)}`,
         ].filter(Boolean).join(' · ') })),
       el('div', { class: 'acoes' },
         botao('Editar', () => abrirEmpenho(e)),
@@ -343,7 +352,9 @@ function cartaoEmpenho(e) {
     const corpo = el('tbody');
     for (const ent of l.entregas) {
       corpo.append(el('tr', {},
-        td(String(ent.ordem)), td(fmtData(ent.data)), num(qtd(ent.quantidade)),
+        td(String(ent.ordem)),
+        el('td', {}, fmtData(ent.data), agendada(ent) ? el('span', { class: 'etiqueta', textContent: 'agendada' }) : null),
+        num(qtd(ent.quantidade)),
         num(valorUnitario(l.valorUnitario)), num(moeda(ent.valor)),
         el('td', { class: 'acoes-linha' },
           botao('Editar', () => abrirEntrega(l, ent)),

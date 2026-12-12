@@ -28,8 +28,8 @@ const db = {
     { id: 'n3', empenho_item_id: 'ei3', data: '2026-04-20', quantidade: 1000, created_at: ts },
   ],
 };
-const base = montarBase(db);
 const hoje = '2026-12-12';
+const base = montarBase(db, hoje);
 const semFiltro = {};
 
 test('datas', () => {
@@ -108,4 +108,38 @@ test('vigência: informada ou estimada', () => {
 test('gráfico de entregas inclui meses sem entrega', () => {
   const r = gerarRelatorio('entregas-mes', base, semFiltro, hoje);
   assert.deepEqual(r.grafico.pontos.map((p) => [p.mes, p.valor]), [['mar/2026', 6460], ['abr/2026', 11460]]);
+});
+
+// Entrega agendada: data depois de hoje
+test('entregas a vencer e separação entre entregue e agendado', () => {
+  const comFutura = { ...db, entregas: [...db.entregas,
+    { id: 'n4', empenho_item_id: 'ei2', data: '2026-12-20', quantidade: 400, created_at: ts },
+    { id: 'n5', empenho_item_id: 'ei1', data: '2027-02-01', quantidade: 100, created_at: ts }] };
+  const b = montarBase(comFutura, '2026-12-11');
+  const av = gerarRelatorio('a-vencer', b, semFiltro, '2026-12-11');
+  assert.deepEqual(av.tabelas[0].linhas.map((l) => [l.data, l.dias, l.valor]),
+    [['2026-12-20', 9, 4392], ['2027-02-01', 52, 1292]]);
+  const k = Object.fromEntries(av.kpis.map((x) => [x.rotulo, x.valor]));
+  assert.equal(k['Valor agendado'], 5684);
+  assert.equal(k['Nos próximos 30 dias'], 4392);
+
+  // não entram como entregues
+  const res = Object.fromEntries(gerarRelatorio('resumo', b, semFiltro, '2026-12-11').kpis.map((x) => [x.rotulo, x.valor]));
+  assert.equal(res['Entregue'], 12920 + 5000);
+  assert.equal(res['Agendado (entregas a vencer)'], 5684);
+  assert.equal(res['A entregar (saldo dos empenhos)'], 12920 + 10980);
+  const mes = gerarRelatorio('entregas-mes', b, semFiltro, '2026-12-11');
+  assert.equal(mes.tabelas[1].linhas.length, 3);
+
+  const ae = gerarRelatorio('a-entregar', b, semFiltro, '2026-12-11').tabelas[0].linhas;
+  const ling = ae.find((l) => l.item === 'Linguiça');
+  assert.equal(ling.entregue, 0);
+  assert.equal(ling.agendado, 400);
+  assert.equal(ling.saldo, 1000);
+  assert.equal(ling.semAgenda, 600);
+  assert.equal(ling.proximaEntrega, '2026-12-20');
+
+  // quando a data chega, passa a contar como entregue
+  const depois = montarBase(comFutura, '2026-12-20');
+  assert.equal(gerarRelatorio('a-vencer', depois, semFiltro, '2026-12-20').tabelas[0].linhas.length, 1);
 });
