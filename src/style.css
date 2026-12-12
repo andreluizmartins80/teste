@@ -118,6 +118,9 @@ legend { font-weight: 600; padding: 0 6px; }
 .aba:hover { background: #e4e4e7; color: var(--texto); }
 .aba[aria-pressed="true"] { background: var(--superficie); border-color: var(--borda); color: var(--cor); font-weight: 600; }
 
+/* Entrega com data futura */
+.etiqueta { display: inline-block; margin-left: 8px; padding: 1px 8px; border-radius: 999px; font-size: .75rem; font-weight: 500; background: #dbeafe; color: #1e40af; }
+
 /* Relatórios */
 select {
   font: inherit; font-weight: 400; padding: 8px 10px; min-width: 0;

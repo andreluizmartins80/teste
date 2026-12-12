@@ -81,7 +81,7 @@ export function iniciarRelatorios(fn) {
 export function renderizarRelatorios() {
   const db = obterDb();
   if (!db) return;
-  const base = montarBase(db);
+  const base = montarBase(db, hojeIso());
   preencherOpcoes(base);
   const f = filtros();
   const rel = gerarRelatorio(relatorioAtual, base, f, hojeIso());
