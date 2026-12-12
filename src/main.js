@@ -2,6 +2,7 @@ import { supabase, configurado, veioDeRecuperacao, erroNoLink } from './supabase
 import {
   moeda, valorUnitario, qtd, pct, data as fmtData, lerNumero, paraCampo, resumoPregao,
 } from './calculos.js';
+import { iniciarRelatorios, renderizarRelatorios } from './relatoriosTela.js';
 
 const $ = (sel) => document.querySelector(sel);
 const telas = {
@@ -12,6 +13,7 @@ const telas = {
 // Tudo do usuário fica em memória (volume pequeno); totais e saldos são calculados na hora.
 const db = { pregoes: [], itens: [], empenhos: [], empenhoItens: [], entregas: [] };
 let pregaoAberto = null; // id do pregão aberto na tela de detalhe
+let secao = 'pregoes'; // 'pregoes' ou 'relatorios'
 
 function mostrar(nome) {
   for (const [k, el] of Object.entries(telas)) el.hidden = k !== nome;
@@ -23,6 +25,9 @@ function traduzirErro(erro) {
     if (/empenhos_pregao_id_numero/.test(m)) return 'Já existe um empenho com este número neste pregão.';
     if (/pregoes_user_id_empresa_orgao_numero/.test(m)) return 'Já existe este pregão para esta empresa e este órgão.';
     return 'Registro repetido.';
+  }
+  if (/vigencia_arp/.test(m) && /column|schema cache/i.test(m)) {
+    return 'Para guardar a vigência da ARP, rode antes o arquivo supabase/vigencia-arp.sql no SQL Editor do Supabase.';
   }
   if (erro?.code === '23503') return 'Este item já tem empenhos. Exclua ou altere os empenhos dele antes.';
   if (/Invalid login credentials/i.test(m)) return 'E-mail ou senha incorretos.';
@@ -155,6 +160,7 @@ $('#form-nova-senha').addEventListener('submit', async (e) => {
 function limparDados() {
   for (const k of Object.keys(db)) db[k] = [];
   pregaoAberto = null;
+  secao = 'pregoes';
 }
 
 async function carregarTudo() {
@@ -209,12 +215,32 @@ const comparar = (a, b) => String(a ?? '').localeCompare(String(b ?? ''), 'pt-BR
 const corSaldo = (v) => (v < 0 ? 'num negativo' : v === 0 ? 'num zerado' : 'num');
 
 function renderizar() {
+  const relatorios = secao === 'relatorios';
+  $('#aba-pregoes').setAttribute('aria-pressed', String(!relatorios));
+  $('#aba-relatorios').setAttribute('aria-pressed', String(relatorios));
+  $('#vista-relatorios').hidden = !relatorios;
+  if (relatorios) {
+    $('#vista-lista').hidden = true;
+    $('#vista-pregao').hidden = true;
+    renderizarRelatorios();
+    return;
+  }
   const p = db.pregoes.find((x) => x.id === pregaoAberto);
   $('#vista-lista').hidden = Boolean(p);
   $('#vista-pregao').hidden = !p;
   if (p) renderizarPregao(p);
   else renderizarLista();
 }
+
+// ---------------- Abas: Pregões | Relatórios ----------------
+iniciarRelatorios(() => db);
+function irPara(nome) {
+  secao = nome;
+  renderizar();
+  window.scrollTo(0, 0);
+}
+$('#aba-pregoes').addEventListener('click', () => { pregaoAberto = null; irPara('pregoes'); });
+$('#aba-relatorios').addEventListener('click', () => irPara('relatorios'));
 
 // ---------------- Lista de pregões ----------------
 function renderizarLista() {
@@ -255,6 +281,7 @@ function renderizarPregao(p) {
   const dados = [
     ['Empresa', p.empresa], ['Órgão', p.orgao], ['Cidade', p.cidade], ['Estado', p.uf],
     ['Pregão', p.numero], ['Data do pregão', fmtData(p.data)],
+    ['Vigência da ARP até', fmtData(p.vigencia_arp)],
   ];
   $('#pregao-dados').replaceChildren(...dados.flatMap(([k, v]) => [
     el('div', {}, el('dt', { textContent: k }), el('dd', { textContent: v || '–' })),
@@ -402,7 +429,7 @@ function abrirFormPregao(p = null) {
   limparErros(formPregao);
   preencherSugestoes('#lista-empresas', db.pregoes.map((x) => x.empresa));
   preencherSugestoes('#lista-orgaos', db.pregoes.map((x) => x.orgao));
-  if (p) for (const k of ['empresa', 'orgao', 'cidade', 'uf', 'numero', 'data']) formPregao.elements[k].value = p[k] ?? '';
+  if (p) for (const k of ['empresa', 'orgao', 'cidade', 'uf', 'numero', 'data', 'vigencia_arp']) formPregao.elements[k].value = p[k] ?? '';
   dlgPregao.showModal();
   formPregao.elements.empresa.focus();
 }
@@ -418,16 +445,21 @@ formPregao.addEventListener('submit', async (e) => {
     empresa: texto(f.empresa.value), orgao: texto(f.orgao.value), cidade: texto(f.cidade.value),
     uf: texto(f.uf.value)?.toUpperCase() ?? null, numero: texto(f.numero.value), data: f.data.value || null,
   };
+  // A coluna da vigência é nova: só é enviada se já existir no banco ou se foi preenchida
+  const temColunaVigencia = db.pregoes.some((p) => 'vigencia_arp' in p);
+  if (temColunaVigencia || f.vigencia_arp.value) dados.vigencia_arp = f.vigencia_arp.value || null;
   const erros = {};
   if (!dados.empresa) erros.empresa = 'Informe a empresa.';
   if (!dados.orgao) erros.orgao = 'Informe o órgão.';
   if (!dados.numero) erros.numero = 'Informe o nº do pregão.';
   if (dados.uf && !/^[A-Z]{2}$/.test(dados.uf)) erros.uf = 'UF deve ter 2 letras.';
+  if (dados.vigencia_arp && dados.data && dados.vigencia_arp < dados.data) erros.vigencia_arp = 'A vigência não pode ser antes da data do pregão.';
   if (Object.keys(erros).length) return mostrarErros(formPregao, erros);
   const salvo = await salvar(formPregao, 'pregoes', editandoPregao, dados);
   if (!salvo) return;
   dlgPregao.close();
   pregaoAberto = salvo.id;
+  secao = 'pregoes';
   await carregarTudo();
 });
 
