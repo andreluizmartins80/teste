@@ -249,16 +249,30 @@ async function exportarPdf({ rel, filtrosTexto }) {
   doc.text(doc.splitTextToSize(`${filtrosTexto}  ·  Gerado em ${new Date().toLocaleString('pt-BR')}`, largura), margem, 22);
   let y = 28;
 
+  // Largura mínima (mm) para os textos caberem numa linha só, como "R$ 65.259.943,50"
+  const PADDING = 1.5;
+  const larguraMinima = (textos, tamanho, negrito) => {
+    doc.setFont('helvetica', negrito ? 'bold' : 'normal');
+    doc.setFontSize(tamanho);
+    const maior = Math.max(0, ...textos.map((t) => doc.getTextWidth(String(t))));
+    doc.setFont('helvetica', 'normal');
+    return maior + PADDING * 2 + 0.5;
+  };
+
   // Indicadores em uma tabela compacta
+  const valoresKpi = rel.kpis.map((k) => limpar(formatar(k.valor, k.tipo) + (k.sufixo ? ` ${k.sufixo}` : '')));
+  const colunasKpi = {};
+  valoresKpi.forEach((v, i) => { colunasKpi[i] = { minCellWidth: larguraMinima([v], 10, true) }; });
   autoTable(doc, {
     startY: y,
     margin: { left: margem, right: margem },
     head: [rel.kpis.map((k) => limpar(k.rotulo))],
-    body: [rel.kpis.map((k) => limpar(formatar(k.valor, k.tipo) + (k.sufixo ? ` ${k.sufixo}` : '')))],
+    body: [valoresKpi],
     theme: 'plain',
-    styles: { fontSize: 8, cellPadding: 1.5 },
+    styles: { fontSize: 7.5, cellPadding: PADDING },
     headStyles: { textColor: 110, fontStyle: 'normal' },
-    bodyStyles: { fontSize: 11, fontStyle: 'bold' },
+    bodyStyles: { fontSize: 10, fontStyle: 'bold' },
+    columnStyles: colunasKpi,
   });
   y = doc.lastAutoTable.finalY + 6;
 
@@ -270,22 +284,37 @@ async function exportarPdf({ rel, filtrosTexto }) {
       doc.text(`${t.titulo} (${t.linhas.length})`, margem, y);
       y += 3;
     }
-    const alinhamento = {};
-    t.colunas.forEach((c, i) => { if (ehNumero(c.tipo)) alinhamento[i] = { halign: 'right' }; });
+    const TAMANHO = 7;
+    const corpo = t.linhas.map((l) => t.colunas.map((c) => limpar(formatar(l[c.chave], c.tipo))));
+    const rodape = t.total && t.linhas.length ? t.colunas.map((c) => limpar(formatar(t.total[c.chave], c.tipo))) : null;
+    // Números, datas e códigos curtos (nº do pregão/empenho, mês) nunca quebram linha;
+    // as colunas de texto (empresa, órgão, item...) se ajustam ao espaço que sobra.
+    const curtas = new Set(['numero', 'pregao', 'empenho', 'mes', 'situacao']);
+    const estilos = {};
+    t.colunas.forEach((c, i) => {
+      if (!ehNumero(c.tipo) && c.tipo !== 'data' && !curtas.has(c.chave)) return;
+      estilos[i] = {
+        halign: ehNumero(c.tipo) ? 'right' : 'left',
+        minCellWidth: Math.max(
+          larguraMinima(corpo.map((linha) => linha[i]), TAMANHO, false),
+          larguraMinima(rodape ? [rodape[i]] : [], TAMANHO, true),
+        ),
+      };
+    });
     autoTable(doc, {
       startY: y,
       margin: { left: margem, right: margem },
       head: [t.colunas.map((c) => c.titulo)],
       body: t.linhas.length
-        ? t.linhas.map((l) => t.colunas.map((c) => limpar(formatar(l[c.chave], c.tipo))))
+        ? corpo
         : [[{ content: 'Nada encontrado com estes filtros.', colSpan: t.colunas.length }]],
-      foot: t.total && t.linhas.length ? [t.colunas.map((c) => limpar(formatar(t.total[c.chave], c.tipo)))] : undefined,
+      foot: rodape ? [rodape] : undefined,
       showFoot: 'lastPage',
       theme: 'striped',
-      styles: { fontSize: 7.5, cellPadding: 1.5, overflow: 'linebreak' },
+      styles: { fontSize: TAMANHO, cellPadding: PADDING, overflow: 'linebreak' },
       headStyles: { fillColor: [37, 99, 235], textColor: 255 },
       footStyles: { fillColor: [244, 244, 245], textColor: 20, fontStyle: 'bold' },
-      columnStyles: alinhamento,
+      columnStyles: estilos,
       didParseCell: (d) => {
         if (d.section !== 'body' && ehNumero(t.colunas[d.column.index]?.tipo)) d.cell.styles.halign = 'right';
       },
